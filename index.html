@@ -25,6 +25,7 @@ h1 { font-size:clamp(28px,4.4vw,44px); line-height:1.1; letter-spacing:-.03em; m
 .paste input { flex:1; min-width:0; border:0; background:none; padding:16px 18px; font-size:18px; outline:0 }
 .primary { background:var(--ink); color:#fff; border:0; border-radius:4px; padding:12px 24px; font-weight:700 }
 .primary:hover { background:var(--line) }
+.primary:disabled { background:var(--soft); cursor:wait }
 .paste .primary { margin:5px }
 .hint { color:var(--soft); margin:12px 0 0; max-width:75ch }
 .link { background:none; border:0; padding:0; color:var(--line); text-decoration:underline; text-underline-offset:3px }
@@ -88,7 +89,7 @@ dialog li { margin:6px 0 }
     <button class="primary">Track price</button>
   </form>
   <p class="error" id="pasteError" role="alert" hidden></p>
-  <p class="hint">You'll confirm on GitHub with a free account, and the photo, name and price show up here a minute or two later. You can also <button class="link" id="openMark">add from the shop's page</button> or <button class="link" id="openHand">type it in yourself</button>.</p>
+  <p class="hint">The photo, name and price show up here a minute or two later.<span id="viaGitHub" hidden> You'll confirm on GitHub with a free account.</span> You can also <button class="link" id="openMark">add from the shop's page</button> or <button class="link" id="openHand">type it in yourself</button>.</p>
 </div></header>
 
 <main class="wrap">
@@ -134,6 +135,8 @@ dialog li { margin:6px 0 }
 </dialog>
 
 <script>
+// The address of your Cloudflare relay, so visitors don't need a GitHub account.
+const RELAY = "https://wish-list.xiaoyinliu888.workers.dev";
 // Leave empty on GitHub Pages. With a custom domain, write "your-username/your-repo".
 const REPO_OVERRIDE = "";
 
@@ -143,8 +146,18 @@ const repo = REPO_OVERRIDE || (() => {
   const m = location.hostname.match(/^(.+)\.github\.io$/);
   return m ? m[1] + "/" + (location.pathname.split("/")[1] || location.hostname) : "";
 })();
-let products = [], loaded = false, pending = [], timer;
+let products = [], results = [], loaded = false, pending = [], timer;
 try { pending = JSON.parse(localStorage.pending || "[]").filter(p => Date.now() - p.at < DAY / 24); } catch {}
+
+// Each browser gets a private key, so people can remove the products they added themselves.
+// Open the site once with ?owner at the end of the address to remove anything, as the repo owner.
+let me = { key: crypto.randomUUID(), visitor: "" };
+try {
+  me = JSON.parse(localStorage.me || "null") || me;
+  localStorage.me = JSON.stringify(me);
+  if (location.search === "?owner") localStorage.owner = "yes";
+} catch {}
+const isOwner = (() => { try { return localStorage.owner === "yes"; } catch { return false; } })();
 
 // Small helper: el("p", {className:"x"}, "text", child). Text is never treated as HTML.
 function el(tag, props = {}, ...kids) {
@@ -191,6 +204,7 @@ async function load() {
       if (!r.ok) continue;
       const data = await r.json();
       products = data.products.filter(p => webLink(p.url));
+      results = data.results || [];
       loaded = true;
       $("note").textContent = products.length ? "Prices last checked " + new Date(data.updated).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
       break;
@@ -200,14 +214,18 @@ async function load() {
     loaded = missing;
     $("note").textContent = missing ? "" : "Prices couldn't be loaded. Check your connection and refresh the page.";
   }
-  pending = pending.filter(q => !products.some(p => (p.asked.includes(q.url) || p.url === q.url) && Date.parse(p.checked) >= q.at - 6e4));
+  for (const q of pending) if (q.number) {
+    const r = results.find(r => r.number === q.number);
+    if (r) r.ok ? q.done = true : q.failed = r.message;
+  }
+  pending = pending.filter(q => q.number ? !q.done && !(q.failed && q.remove) : !products.some(p => (p.asked.includes(q.url) || p.url === q.url) && Date.parse(p.checked) >= q.at - 6e4));
   savePending();
   draw();
 }
 function savePending() {
   try { localStorage.pending = JSON.stringify(pending); } catch {}
   clearTimeout(timer);
-  if (pending.some(p => Date.now() - p.at < 6e5)) timer = setTimeout(load, 2e4);
+  if (pending.some(p => !p.failed && Date.now() - p.at < 6e5)) timer = setTimeout(load, 2e4);
 }
 
 // ---------- Chart ----------
@@ -296,16 +314,16 @@ function draw() {
     new: (a, b) => b.added.localeCompare(a.added), drop: (a, b) => change(a) - change(b), name: (a, b) => a.name.localeCompare(b.name),
     low: (a, b) => (last(a) ?? Infinity) - (last(b) ?? Infinity), high: (a, b) => (last(b) ?? 0) - (last(a) ?? 0)
   }[$("sort").value];
-  const list = products.filter(p => (p.name + " " + shop(p)).toLowerCase().includes(words)).sort(by);
+  const list = products.filter(p => !pending.some(q => q.remove === p.id) && (p.name + " " + shop(p)).toLowerCase().includes(words)).sort(by);
   const from = startOf(list); // every curve shares one time scale, so rows can be compared
   $("tools").hidden = !products.length;
 
-  const waiting = pending.map(q => el("li", { className: "item" },
+  const waiting = pending.filter(q => !q.remove).map(q => el("li", { className: "item" },
     el("div", { className: "photo" }, "…"),
-    el("div", {}, el("div", { className: "name" }, q.name || q.url), el("p", { className: "shop" }, "Waiting for GitHub")),
-    el("div", { className: "blank" }, Date.now() - q.at < 6e5
-      ? "If you confirmed on GitHub, this usually takes a minute or two. It appears here by itself. "
-      : "This is taking longer than usual. GitHub's reply on your request says what happened. ",
+    el("div", {}, el("div", { className: "name" }, q.name || q.url), el("p", { className: "shop" }, q.failed ? "Not added" : q.number ? "Reading the page" : "Waiting for GitHub")),
+    el("div", { className: "blank" }, q.failed ? q.failed + " "
+      : Date.now() - q.at > 6e5 ? "This is taking longer than usual. Refresh the page in a while to check again. "
+      : (q.number ? "This" : "If you confirmed on GitHub, this") + " usually takes a minute or two. It appears here by itself. ",
       el("button", { className: "link", onclick: () => { pending = pending.filter(x => x !== q); savePending(); draw(); } }, "Dismiss"))));
 
   const rows = list.map(p => el("li", { className: "item" }, photo(p),
@@ -339,35 +357,55 @@ function details(p) {
         ...p.history.filter((h, i, a) => !i || h[1] !== a[i - 1][1]).reverse().map(h => el("tr", {}, el("td", {}, day(h[0], true)), el("td", {}, money(h[1], p.currency))))))] : []),
     el("div", { className: "row" },
       el("a", { className: "primary", href: p.url, target: "_blank", rel: "noopener noreferrer" }, "Open at " + shop(p)),
-      el("button", { className: "link", onclick: () => ask("remove", p.name, { id: p.id }) }, "Stop tracking")));
+      (isOwner || !RELAY || p.addedBy === me.visitor) && el("button", { className: "link", onclick: async e => {
+        e.target.disabled = true; e.target.textContent = "Removing";
+        const sent = await ask("remove", p.name, { id: p.id });
+        if (sent.number) { pending.push({ remove: p.id, number: sent.number, at: Date.now() }); savePending(); draw(); }
+        if (sent.error) { e.target.textContent = sent.error; return; }
+        d.close();
+      } }, "Stop tracking")));
   d.showModal();
 }
 
 // ---------- Adding ----------
-function ask(kind, title, data) {
-  if (!repo) return "Adding products works once the site is live on GitHub Pages.";
+// Sends a request through the relay, or through a GitHub page when there is no relay.
+async function ask(kind, title, data) {
+  if (!repo) return { error: "Adding products works once the site is live on GitHub Pages." };
+  if (RELAY && !(isOwner && kind === "remove")) {
+    try {
+      const r = await fetch(RELAY, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, data, key: me.key }) });
+      const answer = await r.json();
+      if (answer.visitor) { me.visitor = answer.visitor; try { localStorage.me = JSON.stringify(me); } catch {} }
+      return answer;
+    } catch { return { error: "The product couldn't be sent. Check your connection and try again." }; }
+  }
   const verb = kind === "track" ? "add this product to" : "remove this product from";
   const q = new URLSearchParams({ title: `[${kind}] ${title.slice(0, 80)}`,
     body: `Press the green button below to ${verb} the list. You don't need to change anything.\n\n\`\`\`json\n${JSON.stringify(data, null, 1)}\n\`\`\`` });
   window.open(`https://github.com/${repo}/issues/new?${q}`, "_blank", "noopener");
+  return {};
 }
-function track(data) {
+// Returns a message if something went wrong, or nothing if the product was sent.
+async function track(data, button) {
   const url = data.url.trim();
   if (!webLink(url)) return "Paste the full link to the product, starting with https://";
-  const problem = ask("track", data.name || new URL(url).hostname, { ...data, url });
-  if (problem) return problem;
-  pending = [{ url, name: data.name, at: Date.now() }, ...pending.filter(p => p.url !== url)];
+  button.disabled = true;
+  const sent = await ask("track", data.name || new URL(url).hostname, { ...data, url });
+  button.disabled = false;
+  if (sent.error) return sent.error;
+  pending = [{ url, name: data.name, number: sent.number, at: Date.now() }, ...pending.filter(p => p.url !== url)];
   savePending(); draw();
 }
 function fail(id, message) { $(id).hidden = !message; $(id).textContent = message || ""; return message; }
 
-$("paste").onsubmit = e => { e.preventDefault(); if (!fail("pasteError", track({ url: $("url").value }))) $("url").value = ""; };
+$("viaGitHub").hidden = !!RELAY;
+$("paste").onsubmit = async e => { e.preventDefault(); if (!fail("pasteError", await track({ url: $("url").value }, e.submitter))) $("url").value = ""; };
 const hand = $("handForm");
 hand.currency.append(...["USD", "EUR", "GBP", "CAD", "AUD", "CNY", "JPY", "HKD", "KRW", "INR", "CHF", "SEK", "MXN", "BRL", "SGD"].map(c => el("option", {}, c)));
-hand.onsubmit = e => {
+hand.onsubmit = async e => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(hand)), price = readPrice(f.price);
-  const problem = !f.name.trim() ? "Give the product a name." : !price ? "Enter today's price as a number, such as 49.99." : track({ ...f, price });
+  const problem = !f.name.trim() ? "Give the product a name." : !price ? "Enter today's price as a number, such as 49.99." : await track({ ...f, price }, e.submitter);
   if (!fail("handError", problem)) { hand.reset(); $("hand").close(); }
 };
 $("openHand").onclick = () => $("hand").showModal();
