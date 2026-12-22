@@ -286,29 +286,35 @@ def handle_requests(products):
         kind = re.match(r"\[(track|remove)\]", issue["title"])
         if not kind or "pull_request" in issue:
             continue
-        user = issue["user"]["login"]
+        user, visitor, ok = issue["user"]["login"], False, False
         try:
             block = re.search(r"\{.*\}", issue["body"] or "", re.S)
             ask = json.loads(block[0]) if block else {}
+            # Requests from the relay arrive under the owner's name, but belong to the visitor.
+            if user.lower() == OWNER and ask.get("visitor"):
+                user, visitor = str(ask["visitor"]), True
             if ONLY_ME and user.lower() != OWNER:
                 raise BadLink("Only the site owner can change this list.")
             message = (add if kind[1] == "track" else remove)(products, ask, user)
+            ok = True
         except BadLink as e:
             message = f"This wasn't added. {e.args[0]}"
         except Exception as e:  # one bad request must not block the others
             print("Request failed:", issue["number"], repr(e))
             message = "This request couldn't be understood. Please add the product again from the site."
-        replies.append({"number": issue["number"], "message": message})
+        replies.append({"number": issue["number"], "message": message, "ok": ok, "visitor": visitor})
     return replies
 
 
 def main():
     if sys.argv[1] == "reply":
         for r in json.loads(REPLIES.read_text()):
-            requests.post(f"{API}/{r['number']}/comments", headers=AUTH, json={"body": r["message"]}, timeout=30)
+            if not r["visitor"]:  # visitors read the answer on the website instead
+                requests.post(f"{API}/{r['number']}/comments", headers=AUTH, json={"body": r["message"]}, timeout=30)
             requests.patch(f"{API}/{r['number']}", headers=AUTH, json={"state": "closed"}, timeout=30)
         return
-    products = json.loads(DATA.read_text())["products"] if DATA.exists() else []
+    saved = json.loads(DATA.read_text()) if DATA.exists() else {}
+    products = saved.get("products", [])
     if os.environ.get("CHECK_ALL") == "true":
         for p in products:
             try:
@@ -318,9 +324,11 @@ def main():
                 print(p["url"], repr(e))
             print(p["name"], p["history"][-1:] or "no price", p["problem"] or "")
             time.sleep(2)
-    REPLIES.write_text(json.dumps(handle_requests(products)))
+    replies = handle_requests(products)
+    REPLIES.write_text(json.dumps(replies))
+    results = (saved.get("results", []) + [{k: r[k] for k in ("number", "ok", "message")} for r in replies])[-100:]
     DATA.parent.mkdir(exist_ok=True)
-    DATA.write_text(json.dumps({"updated": now(), "products": products}, indent=1, ensure_ascii=False))
+    DATA.write_text(json.dumps({"updated": now(), "results": results, "products": products}, indent=1, ensure_ascii=False))
 
 
 if __name__ == "__main__":
