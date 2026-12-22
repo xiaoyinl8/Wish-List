@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wishcurve: watch prices on the things you want</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 16 11 6h19v20H11z' fill='%23ffd43b'/><circle cx='12' cy='16' r='2.5' fill='white'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root { --ink:#16264a; --soft:#5a6785; --rule:#dce2ee; --wash:#eef2fa; --line:#2457d6; --tag:#ffd43b; --good:#08703f; --bad:#a83232; color-scheme:light }
+* { box-sizing:border-box }
+body { margin:0; background:#fff; color:var(--ink); font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif; font-variant-numeric:tabular-nums }
+button,input,select { font:inherit; color:inherit }
+button { cursor:pointer }
+:focus-visible { outline:3px solid var(--line); outline-offset:2px }
+[hidden] { display:none !important }
+.wrap { max-width:1120px; margin:auto; padding:0 24px }
+header { background:var(--wash); padding:28px 0 32px }
+.brand { font-weight:800; font-size:20px; letter-spacing:-.02em }
+h1 { font-size:clamp(28px,4.4vw,44px); line-height:1.1; letter-spacing:-.03em; margin:28px 0 20px; max-width:18em; text-wrap:balance }
+.paste { display:flex; background:#fff; border:2px solid var(--ink); border-radius:6px }
+.paste:focus-within { border-color:var(--line) }
+.paste input { flex:1; min-width:0; border:0; background:none; padding:16px 18px; font-size:18px; outline:0 }
+.primary { background:var(--ink); color:#fff; border:0; border-radius:4px; padding:12px 24px; font-weight:700 }
+.primary:hover { background:var(--line) }
+.paste .primary { margin:5px }
+.hint { color:var(--soft); margin:12px 0 0; max-width:75ch }
+.link { background:none; border:0; padding:0; color:var(--line); text-decoration:underline; text-underline-offset:3px }
+.error { color:var(--bad); font-weight:500; margin:10px 0 0 }
+.tools { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center; padding:22px 0 14px }
+.tools input,.tools select,dialog input,dialog select { border:1px solid #8b97b3; border-radius:4px; padding:9px 12px; background:#fff; min-width:0 }
+.tools input { flex:1 1 200px }
+.tools label { color:var(--soft) }
+.tools select { margin-left:6px; color:var(--ink) }
+.note { color:var(--soft); margin:0 0 8px; font-size:14px }
+ul { list-style:none; margin:0 0 64px; padding:0 }
+.item { display:grid; grid-template-columns:112px minmax(0,1fr) minmax(0,1.35fr); gap:24px; align-items:center; padding:20px 0; border-top:1px solid var(--rule) }
+.photo { width:112px; height:112px; display:grid; place-items:center; background:var(--wash); border-radius:4px; overflow:hidden; font-size:40px; font-weight:800; color:#8b97b3 }
+.photo img { width:100%; height:100%; object-fit:contain; background:#fff }
+.name { font-weight:700; font-size:18px; line-height:1.3; text-align:left; background:none; border:0; padding:0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere }
+.name:hover { color:var(--line) }
+.shop { color:var(--soft); font-size:14px; margin:2px 0 10px }
+.tag { display:inline-block; background:var(--tag); font-weight:800; font-size:22px; line-height:1; letter-spacing:-.02em; padding:9px 14px 9px 30px; clip-path:polygon(0 50%,16px 0,100% 0,100% 100%,16px 100%); position:relative }
+.tag::before { content:""; position:absolute; left:13px; top:50%; width:8px; height:8px; margin-top:-4px; border-radius:50%; background:#fff }
+.tag.none { background:var(--rule); font-size:16px }
+.move { margin:8px 0 0; font-size:14px; color:var(--soft) }
+.down { color:var(--good); font-weight:700 } .up { color:var(--bad); font-weight:700 }
+.chart { position:relative }
+.chart svg { display:block; width:100%; overflow:visible; touch-action:pan-y }
+.chart text { font-size:12px; fill:var(--soft) }
+.tip { position:absolute; top:-8px; transform:translate(-50%,-100%); background:var(--ink); color:#fff; font-size:13px; line-height:1.3; padding:6px 10px; border-radius:4px; white-space:nowrap; pointer-events:none; z-index:2 }
+.blank { background:var(--wash); border-radius:4px; padding:18px 20px; color:var(--soft); font-size:14px }
+.empty { padding:56px 0 80px; border-top:1px solid var(--rule); max-width:60ch }
+.empty h2 { margin:0 0 8px; font-size:24px; letter-spacing:-.02em }
+dialog { border:0; border-radius:6px; padding:28px; width:min(760px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); color:var(--ink) }
+dialog::backdrop { background:#16264a99 }
+dialog h2 { margin:0 0 6px; font-size:24px; line-height:1.25; letter-spacing:-.02em; overflow-wrap:anywhere }
+.top { display:flex; justify-content:space-between; gap:20px; align-items:start }
+.facts { display:flex; flex-wrap:wrap; gap:12px 36px; margin:20px 0 28px }
+.facts dt { color:var(--soft); font-size:14px } .facts dd { margin:0; font-weight:700; font-size:20px }
+.row { display:flex; flex-wrap:wrap; gap:16px 24px; align-items:center; margin-top:24px }
+a.primary { text-decoration:none }
+table { border-collapse:collapse; width:100%; margin-top:8px } td,th { text-align:left; padding:6px 0; border-bottom:1px solid var(--rule) } td:last-child,th:last-child { text-align:right }
+summary { cursor:pointer; margin-top:20px; color:var(--line) }
+.fields { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:16px }
+.fields label { font-weight:500; min-width:0 } .fields .wide { grid-column:1/-1 }
+.fields input,.fields select { display:block; width:100%; margin-top:4px; font-weight:400 }
+.bookmark { display:inline-block; background:var(--tag); color:var(--ink); font-weight:700; padding:10px 18px; border-radius:4px; text-decoration:none; cursor:grab; margin:8px 0 }
+dialog li { margin:6px 0 }
+@media (max-width:760px) {
+  .wrap { padding:0 16px }
+  .item { grid-template-columns:84px minmax(0,1fr); gap:16px }
+  .photo { width:84px; height:84px; align-self:start }
+  .item .chart,.item .blank { grid-column:1/-1 }
+  .paste { flex-wrap:wrap } .paste input { flex-basis:100% } .paste .primary { flex:1 }
+  .fields { grid-template-columns:1fr } dialog { padding:20px }
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand">Wishcurve</div>
+  <h1>Paste a product link and watch its price</h1>
+  <form class="paste" id="paste" novalidate>
+    <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://" aria-label="Product link">
+    <button class="primary">Track price</button>
+  </form>
+  <p class="error" id="pasteError" role="alert" hidden></p>
+  <p class="hint">You'll confirm on GitHub with a free account, and the photo, name and price show up here a minute or two later. You can also <button class="link" id="openMark">add from the shop's page</button> or <button class="link" id="openHand">type it in yourself</button>.</p>
+</div></header>
+
+<main class="wrap">
+  <div class="tools" id="tools" hidden>
+    <input id="find" type="search" placeholder="Search your list" aria-label="Search your list">
+    <label>Sort by<select id="sort">
+      <option value="new">Newest</option><option value="drop">Biggest drop</option>
+      <option value="low">Lowest price</option><option value="high">Highest price</option><option value="name">Name</option>
+    </select></label>
+    <label>Show<select id="range">
+      <option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option><option value="99999" selected>All prices</option>
+    </select></label>
+  </div>
+  <p class="note" id="note" role="status">Loading prices</p>
+  <ul id="list"></ul>
+</main>
+
+<dialog id="detail" aria-label="Product details"></dialog>
+
+<dialog id="hand" aria-labelledby="handTitle">
+  <div class="top"><h2 id="handTitle">Add a product</h2><button class="link" data-close>Close</button></div>
+  <form id="handForm" novalidate>
+    <div class="fields">
+      <label class="wide">Product link<input name="url" type="url" placeholder="https://"></label>
+      <label class="wide">Name<input name="name" maxlength="160"></label>
+      <label>Price today<input name="price" inputmode="decimal"></label>
+      <label>Currency<select name="currency"></select></label>
+      <label class="wide">Photo link (optional)<input name="image" type="url" placeholder="https://"></label>
+    </div>
+    <p class="error" id="handError" role="alert" hidden></p>
+    <div class="row"><button class="primary">Track price</button></div>
+  </form>
+</dialog>
+
+<dialog id="mark" aria-labelledby="markTitle">
+  <div class="top"><h2 id="markTitle">Add from the shop's page</h2><button class="link" data-close>Close</button></div>
+  <p>Use this for shops that block automatic price checks. It reads the page you already have open.</p>
+  <ol>
+    <li>Drag this button to your bookmarks bar:<br><a class="bookmark" id="bookmark">Track this price</a></li>
+    <li>Open any product page and click the bookmark.</li>
+    <li>Check the details and confirm. Click it again another day to record a new price.</li>
+  </ol>
+</dialog>
+
+<script>
+// Leave empty on GitHub Pages. With a custom domain, write "your-username/your-repo".
+const REPO_OVERRIDE = "";
+
+const $ = id => document.getElementById(id);
+const DAY = 864e5;
+const repo = REPO_OVERRIDE || (() => {
+  const m = location.hostname.match(/^(.+)\.github\.io$/);
+  return m ? m[1] + "/" + (location.pathname.split("/")[1] || location.hostname) : "";
+})();
+let products = [], loaded = false, pending = [], timer;
+try { pending = JSON.parse(localStorage.pending || "[]").filter(p => Date.now() - p.at < DAY / 24); } catch {}
+
+// Small helper: el("p", {className:"x"}, "text", child). Text is never treated as HTML.
+function el(tag, props = {}, ...kids) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids.filter(k => k != null && k !== false));
+  return n;
+}
+function svg(tag, attrs, text) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (text) n.textContent = text;
+  return n;
+}
+function money(v, currency) {
+  try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(v); }
+  catch { return v.toFixed(2) + " " + currency; }
+}
+const day = (t, year) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(year && { year: "numeric" }) });
+const webLink = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) && u.hostname.includes("."); } catch { return false; } };
+const shop = p => new URL(p.url).hostname.replace(/^www\./, "");
+const last = p => p.history.length ? p.history.at(-1)[1] : null;
+const change = p => p.history.length ? last(p) / p.history[0][1] - 1 : 0;
+
+function readPrice(s) {
+  const m = String(s ?? "").match(/\d[\d.,\s']*/);
+  if (!m) return null;
+  let raw = m[0].replace(/[\s']/g, "").replace(/[.,]+$/, "");
+  const cut = Math.max(raw.lastIndexOf("."), raw.lastIndexOf(","));
+  raw = cut >= 0 && raw.length - cut - 1 !== 3 ? raw.slice(0, cut).replace(/[.,]/g, "") + "." + raw.slice(cut + 1) : raw.replace(/[.,]/g, "");
+  return Number(raw) > 0 ? Number(raw) : null;
+}
+
+// ---------- Loading ----------
+async function load() {
+  const sources = repo ? [
+    [`https://api.github.com/repos/${repo}/contents/data/products.json`, { headers: { Accept: "application/vnd.github.raw+json" } }],
+    [`https://raw.githubusercontent.com/${repo}/HEAD/data/products.json`, {}]] : [];
+  sources.push(["data/products.json", {}]);
+  let missing = false;
+  for (const [url, options] of sources) {
+    try {
+      const r = await fetch(url, { cache: "no-cache", ...options });
+      if (r.status === 404) missing = true;
+      if (!r.ok) continue;
+      const data = await r.json();
+      products = data.products.filter(p => webLink(p.url));
+      loaded = true;
+      $("note").textContent = products.length ? "Prices last checked " + new Date(data.updated).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+      break;
+    } catch {}
+  }
+  if (!loaded) {
+    loaded = missing;
+    $("note").textContent = missing ? "" : "Prices couldn't be loaded. Check your connection and refresh the page.";
+  }
+  pending = pending.filter(q => !products.some(p => (p.asked.includes(q.url) || p.url === q.url) && Date.parse(p.checked) >= q.at - 6e4));
+  savePending();
+  draw();
+}
+function savePending() {
+  try { localStorage.pending = JSON.stringify(pending); } catch {}
+  clearTimeout(timer);
+  if (pending.some(p => Date.now() - p.at < 6e5)) timer = setTimeout(load, 2e4);
+}
+
+// ---------- Chart ----------
+function chart(p, height, from) {
+  const box = el("div", { className: "chart" });
+  const now = Date.now(), start = Math.min(from, now - 7 * DAY);
+  const all = p.history.map(([t, v]) => [Date.parse(t), v]);
+  let pts = all.filter(h => h[0] >= start);
+  const before = all.filter(h => h[0] < start).at(-1);
+  if (before) pts.unshift([start, before[1]]);
+  const values = pts.map(h => h[1]), lo = Math.min(...values), hi = Math.max(...values);
+
+  const paint = () => {
+    const W = box.clientWidth; if (!W) return;
+    const top = 20, bottom = height - 40;
+    const x = t => 4 + (t - start) / (now - start || 1) * (W - 12);
+    const y = v => hi === lo ? (top + bottom) / 2 : bottom - (v - lo) / (hi - lo) * (bottom - top);
+    // A price holds until the next check, so the line moves in steps.
+    let d = `M${x(pts[0][0])},${y(pts[0][1])}`;
+    pts.slice(1).forEach(h => d += `H${x(h[0])}V${y(h[1])}`);
+    d += `H${x(now)}`;
+    const s = svg("svg", { height, viewBox: `0 0 ${W} ${height}`, role: "img", tabindex: 0,
+      "aria-label": `Price of ${p.name}: now ${money(last(p), p.currency)}, lowest ${money(lo, p.currency)}, highest ${money(hi, p.currency)}` });
+    const base = height - 22;
+    s.append(svg("line", { x1: 0, x2: W, y1: base, y2: base, stroke: "#dce2ee" }));
+    s.append(svg("path", { d, fill: "none", stroke: "#2457d6", "stroke-width": 2, "stroke-linejoin": "round" }));
+    s.append(svg("circle", { cx: x(now), cy: y(last(p)), r: 4.5, fill: "#2457d6", stroke: "#fff", "stroke-width": 2 }));
+    const label = (h, dy) => { const px = x(h[0]); s.append(svg("text", { x: px, y: y(h[1]) + dy, "text-anchor": px > W - 80 ? "end" : "start" }, money(h[1], p.currency))); };
+    if (hi !== lo) { label(pts.find(h => h[1] === hi), -7); label(pts.find(h => h[1] === lo), 15); }
+    s.append(svg("text", { x: 0, y: height - 5 }, day(start)), svg("text", { x: W, y: height - 5, "text-anchor": "end" }, "Today"));
+
+    const guide = svg("line", { y1: top - 6, y2: base, stroke: "#16264a", hidden: "" });
+    guide.style.display = "none"; s.append(guide);
+    const tip = el("div", { className: "tip", hidden: true });
+    let at = pts.length - 1;
+    const show = (t, px) => {
+      const h = pts.filter(h => h[0] <= t).at(-1) || pts[0];
+      at = pts.indexOf(h); px = Math.max(x(pts[0][0]), px);
+      guide.style.display = ""; guide.setAttribute("x1", px); guide.setAttribute("x2", px);
+      tip.hidden = false; tip.textContent = `${money(h[1], p.currency)} on ${day(Math.max(t, pts[0][0]), true)}`;
+      tip.style.left = Math.min(Math.max(px, 80), W - 80) + "px";
+    };
+    const hide = () => { guide.style.display = "none"; tip.hidden = true; };
+    s.onpointermove = s.onpointerdown = e => {
+      const px = Math.min(Math.max(e.clientX - s.getBoundingClientRect().left, 4), W - 8);
+      show(start + (px - 4) / (W - 12) * (now - start), px);
+    };
+    s.onpointerleave = s.onblur = hide;
+    s.onkeydown = e => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!step) return;
+      e.preventDefault();
+      const h = pts[Math.min(Math.max(at + step, 0), pts.length - 1)]; show(h[0], x(h[0]));
+    };
+    box.replaceChildren(s, tip);
+  };
+  let width = 0;
+  new ResizeObserver(() => { if (box.clientWidth !== width) { width = box.clientWidth; paint(); } }).observe(box);
+  return box;
+}
+
+// ---------- List ----------
+function photo(p) {
+  const letter = p.name.trim()[0]?.toUpperCase() || "?";
+  const box = el("div", { className: "photo" });
+  if (!/^https:/.test(p.image || "")) { box.textContent = letter; return box; }
+  const img = el("img", { alt: "", loading: "lazy", referrerPolicy: "no-referrer", src: p.image });
+  img.onerror = () => box.textContent = letter;
+  box.append(img);
+  return box;
+}
+function movement(p) {
+  if (!p.history.length) return null;
+  const first = p.history[0], diff = last(p) - first[1], since = " since " + day(first[0]);
+  const n = el("p", { className: "move" });
+  if (Math.abs(diff) < .005) n.append(p.history.some(h => h[1] !== first[1]) ? "Same price as " + day(first[0]) : "No change" + since);
+  else n.append(el("span", { className: diff < 0 ? "down" : "up" }, `${diff < 0 ? "Down" : "Up"} ${money(Math.abs(diff), p.currency)}`), since);
+  if (diff < 0 && last(p) === Math.min(...p.history.map(h => h[1]))) n.append(", lowest so far");
+  if (!p.inStock) n.append(". Out of stock");
+  return n;
+}
+const startOf = list => Math.max(Date.now() - $("range").value * DAY, Math.min(...list.flatMap(p => p.history.slice(0, 1).map(h => Date.parse(h[0]))), Date.now()));
+
+function draw() {
+  const words = $("find").value.toLowerCase().trim();
+  const by = {
+    new: (a, b) => b.added.localeCompare(a.added), drop: (a, b) => change(a) - change(b), name: (a, b) => a.name.localeCompare(b.name),
+    low: (a, b) => (last(a) ?? Infinity) - (last(b) ?? Infinity), high: (a, b) => (last(b) ?? 0) - (last(a) ?? 0)
+  }[$("sort").value];
+  const list = products.filter(p => (p.name + " " + shop(p)).toLowerCase().includes(words)).sort(by);
+  const from = startOf(list); // every curve shares one time scale, so rows can be compared
+  $("tools").hidden = !products.length;
+
+  const waiting = pending.map(q => el("li", { className: "item" },
+    el("div", { className: "photo" }, "…"),
+    el("div", {}, el("div", { className: "name" }, q.name || q.url), el("p", { className: "shop" }, "Waiting for GitHub")),
+    el("div", { className: "blank" }, Date.now() - q.at < 6e5
+      ? "If you confirmed on GitHub, this usually takes a minute or two. It appears here by itself. "
+      : "This is taking longer than usual. GitHub's reply on your request says what happened. ",
+      el("button", { className: "link", onclick: () => { pending = pending.filter(x => x !== q); savePending(); draw(); } }, "Dismiss"))));
+
+  const rows = list.map(p => el("li", { className: "item" }, photo(p),
+    el("div", {},
+      el("button", { className: "name", onclick: () => details(p) }, p.name),
+      el("p", { className: "shop" }, shop(p)),
+      el("span", { className: "tag" + (p.history.length ? "" : " none") }, p.history.length ? money(last(p), p.currency) : "No price yet"),
+      movement(p)),
+    p.history.length ? chart(p, 128, from)
+      : el("div", { className: "blank" }, (p.problem || "") + " ", el("button", { className: "link", onclick: () => $("mark").showModal() }, "Record it from the shop's page"))));
+
+  let empty = null;
+  if (loaded && !rows.length && !waiting.length) empty = products.length
+    ? el("li", { className: "empty" }, `Nothing on your list matches “${$("find").value}”.`)
+    : el("li", { className: "empty" }, el("h2", {}, "Nothing on the list yet"), "Paste the link of something you want in the box above. Its price curve starts from the day you add it.");
+  $("list").replaceChildren(...waiting, ...rows, ...(empty ? [empty] : []));
+}
+
+function details(p) {
+  const v = p.history.map(h => h[1]), d = $("detail");
+  const fact = (k, x) => el("div", {}, el("dt", {}, k), el("dd", {}, x));
+  d.replaceChildren(
+    el("div", { className: "top" }, el("h2", {}, p.name), el("button", { className: "link", onclick: () => d.close() }, "Close")),
+    ...(v.length ? [
+      el("dl", { className: "facts" }, fact("Now", money(last(p), p.currency)), fact("Lowest", money(Math.min(...v), p.currency)),
+        fact("Highest", money(Math.max(...v), p.currency)), fact("Tracked since", day(p.history[0][0], true))),
+      chart(p, 240, startOf([p]))] : []),
+    ...(p.problem ? [el("p", { className: "note", style: "margin-top:16px" }, "Last check: " + p.problem)] : []),
+    ...(v.length ? [el("details", {}, el("summary", {}, "See price changes as a table"),
+      el("table", {}, el("tr", {}, el("th", {}, "Date"), el("th", {}, "Price")),
+        ...p.history.filter((h, i, a) => !i || h[1] !== a[i - 1][1]).reverse().map(h => el("tr", {}, el("td", {}, day(h[0], true)), el("td", {}, money(h[1], p.currency))))))] : []),
+    el("div", { className: "row" },
+      el("a", { className: "primary", href: p.url, target: "_blank", rel: "noopener noreferrer" }, "Open at " + shop(p)),
+      el("button", { className: "link", onclick: () => ask("remove", p.name, { id: p.id }) }, "Stop tracking")));
+  d.showModal();
+}
+
+// ---------- Adding ----------
+function ask(kind, title, data) {
+  if (!repo) return "Adding products works once the site is live on GitHub Pages.";
+  const verb = kind === "track" ? "add this product to" : "remove this product from";
+  const q = new URLSearchParams({ title: `[${kind}] ${title.slice(0, 80)}`,
+    body: `Press the green button below to ${verb} the list. You don't need to change anything.\n\n\`\`\`json\n${JSON.stringify(data, null, 1)}\n\`\`\`` });
+  window.open(`https://github.com/${repo}/issues/new?${q}`, "_blank", "noopener");
+}
+function track(data) {
+  const url = data.url.trim();
+  if (!webLink(url)) return "Paste the full link to the product, starting with https://";
+  const problem = ask("track", data.name || new URL(url).hostname, { ...data, url });
+  if (problem) return problem;
+  pending = [{ url, name: data.name, at: Date.now() }, ...pending.filter(p => p.url !== url)];
+  savePending(); draw();
+}
+function fail(id, message) { $(id).hidden = !message; $(id).textContent = message || ""; return message; }
+
+$("paste").onsubmit = e => { e.preventDefault(); if (!fail("pasteError", track({ url: $("url").value }))) $("url").value = ""; };
+const hand = $("handForm");
+hand.currency.append(...["USD", "EUR", "GBP", "CAD", "AUD", "CNY", "JPY", "HKD", "KRW", "INR", "CHF", "SEK", "MXN", "BRL", "SGD"].map(c => el("option", {}, c)));
+hand.onsubmit = e => {
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(hand)), price = readPrice(f.price);
+  const problem = !f.name.trim() ? "Give the product a name." : !price ? "Enter today's price as a number, such as 49.99." : track({ ...f, price });
+  if (!fail("handError", problem)) { hand.reset(); $("hand").close(); }
+};
+$("openHand").onclick = () => $("hand").showModal();
+$("openMark").onclick = () => $("mark").showModal();
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+document.querySelectorAll("dialog").forEach(d => d.addEventListener("click", e => { if (e.target === d) d.close(); }));
+$("find").oninput = $("sort").onchange = $("range").onchange = draw;
+
+// The bookmark runs on the shop's page and sends what it finds back here.
+function grab(site) {
+  const q = s => document.querySelector(s), c = s => q(s)?.content;
+  let found = {};
+  const walk = o => {
+    if (!o || typeof o !== "object") return;
+    if (!found.name && [].concat(o["@type"]).some(t => /Product/.test(t))) found = o;
+    Object.values(o).forEach(walk);
+  };
+  document.querySelectorAll('script[type="application/ld+json"]').forEach(s => { try { walk(JSON.parse(s.textContent)); } catch {} });
+  const offer = [].concat(found.offers || found.hasVariant?.[0]?.offers || {})[0] || {};
+  const seen = q("#corePrice_feature_div .a-price .a-offscreen,[itemprop=price],[data-testid*=price],[class*=price]");
+  let img = [].concat(found.image || [])[0]; img = img?.url || img || c('meta[property="og:image"]') || q("#landingImage")?.src;
+  const text = String(offer.price || offer.lowPrice || c('meta[property="product:price:amount"]') || seen?.content || seen?.textContent || "").trim().slice(0, 40);
+  const signs = { "£": "GBP", "€": "EUR", "₹": "INR", "₩": "KRW", "¥": "JPY" };
+  window.open(site + "#add=" + encodeURIComponent(JSON.stringify({
+    url: location.href.split("#")[0], name: (found.name || q("#productTitle")?.textContent || c('meta[property="og:title"]') || document.title).trim().slice(0, 160), price: text, image: img || "",
+    currency: offer.priceCurrency || c('meta[property="product:price:currency"]') || signs[Object.keys(signs).find(s => text.includes(s))] || "USD" })));
+}
+$("bookmark").href = "javascript:" + encodeURIComponent(`(${grab})(${JSON.stringify(location.origin + location.pathname)})`);
+$("bookmark").onclick = e => { e.preventDefault(); alert("Drag this button to your bookmarks bar, then click it on a product page."); };
+
+function fromBookmark() {
+  if (!location.hash.startsWith("#add=")) return;
+  try {
+    const d = JSON.parse(decodeURIComponent(location.hash.slice(5)));
+    for (const k of ["url", "name", "price", "image"]) hand[k].value = String(d[k] ?? "");
+    const code = String(d.currency).toUpperCase();
+    if (/^[A-Z]{3}$/.test(code) && ![...hand.currency.options].some(o => o.value === code)) hand.currency.append(el("option", {}, code));
+    hand.currency.value = code;
+    $("hand").showModal();
+  } catch {}
+  history.replaceState(null, "", location.pathname);
+}
+addEventListener("hashchange", fromBookmark);
+fromBookmark();
+load();
+</script>
+</body>
+</html>
