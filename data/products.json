@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-25T22:54Z",
+ "updated": "2026-12-26T05:51Z",
  "results": [
   {
    "number": 1,
@@ -20,7 +20,7 @@
    "inStock": true,
    "addedBy": "visitor-cc2b0e79f88d2a329885",
    "added": "2026-12-22T21:09Z",
-   "checked": "2026-12-25T22:54Z",
+   "checked": "2026-12-26T05:51Z",
    "problem": null,
    "history": [
     [
@@ -37,6 +37,10 @@
     ],
     [
      "2026-12-25T05:58Z",
+     150.0
+    ],
+    [
+     "2026-12-26T05:51Z",
      150.0
     ]
    ]
